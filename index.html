@@ -754,6 +754,7 @@ function wizardStep(i) {
     w.innerHTML = "Did your lights turn off just now?<div class='row'><button class='small' id='wzYes'>Yes</button><button class='small' id='wzNo'>No</button></div>";
     $("wzYes").onclick = function () {
       $("lightType").value = c.type; save("type", c.type);
+      if (state.device && state.mac) remember(state.mac);
       var vs = ("000" + c.vendor.toString(16)).slice(-4);
       $("vendorSel").value = vs; save("vendorSel", vs); save("writeResp", c.resp);
       powerCmd(0xffff, true, c.type);
@@ -770,6 +771,7 @@ $("showAllBtn").onclick = function () {
   connectFlow(true);
 };
 
+log("page version 3");
 if (!("bluetooth" in navigator)) {
   setStatus("warn", "Bluetooth isn't available in this browser.", window.isSecureContext
     ? "Open this page in Chrome on an Android phone."
