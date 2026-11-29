@@ -359,7 +359,7 @@ function drop(k) { try { localStorage.removeItem("meshlight." + k); } catch (e) 
 var $ = function (id) { return document.getElementById(id); };
 var state = {
   device: null, chars: null, sk: null, mac: null, vendor: 0x0211, count: 1 + Math.floor(Math.random() * 60000),
-  connected: false, raw: [], onNotify: null, lights: {}, names: load("names", {}), busy: false, wantDisconnect: false
+  connected: false, raw: [], writeResp: load("writeResp", false), notifyOk: false, lastRead: "", onNotify: null, lights: {}, names: load("names", {}), busy: false, wantDisconnect: false
 };
 
 // ---------- UI helpers ----------
@@ -396,7 +396,7 @@ $("togglePw").onclick = function () {
   this.textContent = p.type === "password" ? "Show" : "Hide";
 };
 $("forgetBtn").onclick = function () {
-  ["name", "pass", "macs", "learned", "names", "type", "vendorSel"].forEach(drop);
+  ["name", "pass", "macs", "learned", "names", "type", "vendorSel", "writeResp"].forEach(drop);
   $("meshName").value = ""; $("meshPass").value = ""; $("macs").value = "";
   state.names = {};
   setStatus("info", "Saved details were removed from this phone.");
@@ -411,6 +411,7 @@ $("copyLog").onclick = function () {
 function friendly(err) {
   var n = err && err.name, m = (err && err.message) || String(err);
   if (m === "TOO_LONG") return ["The mesh name or password is too long.", "Each can be at most 16 characters."];
+  if (/globally disabled/i.test(m)) return ["This browser has Bluetooth for websites switched off.", "Use Chrome on Android. In Chrome, check Settings > Site settings > Bluetooth devices is allowed."];
   if (n === "NotFoundError" && /cancel/i.test(m)) return ["No light was chosen.", "Tap Connect again and pick one of your lights from the list."];
   if (n === "NotFoundError") return ["Couldn't find the light's control service.", "Make sure you picked one of your bulbs, not another Bluetooth device."];
   if (n === "SecurityError") return ["Chrome blocked Bluetooth for this page.", "The page must be opened from an https:// address in Chrome (not as a downloaded file)."];
@@ -426,7 +427,7 @@ function queued(fn) { var p = writeChain.then(fn, fn); writeChain = p.catch(func
 function writeCmd(bytes) {
   return queued(function () {
     var c = state.chars.cmd, b = new Uint8Array(bytes);
-    if (c.writeValueWithoutResponse && c.properties.writeWithoutResponse) return c.writeValueWithoutResponse(b);
+    if (!state.writeResp && c.writeValueWithoutResponse && c.properties.writeWithoutResponse) return c.writeValueWithoutResponse(b);
     return c.writeValue(b);
   });
 }
@@ -527,16 +528,34 @@ async function openSession(name, pass) {
   state.sk = Telink.makeSessionKey(name, pass, rnd, reply);
   state.connected = true;
 
+  var np = state.chars.notify.properties;
+  log("status channel: read=" + np.read + " notify=" + np.notify + " write=" + np.write);
+  state.chars.notify.removeEventListener("characteristicvaluechanged", onNotification);
   state.chars.notify.addEventListener("characteristicvaluechanged", onNotification);
-  try { await state.chars.notify.startNotifications(); } catch (e) { log("startNotifications: " + e.message); }
+  state.notifyOk = false;
+  try { await state.chars.notify.startNotifications(); state.notifyOk = true; } catch (e) { log("startNotifications: " + e.message); }
   await queued(function () { return state.chars.notify.writeValue(new Uint8Array([1])); });
-  log("logged in, notifications enabled");
+  log("logged in" + (state.notifyOk ? ", notifications enabled" : ", notifications unavailable, polling instead"));
+  if (!state.notifyOk && np.read) pollStatus(dev);
 
   await resolveAddress();
   showControls();
   setStatus("ok", "Connected. Your lights are ready.", "If a button does nothing, tap \"Lights not reacting?\".");
   await sleep(200);
   send(0xffff, OP_STATUS_Q, [0x10]).catch(function () {});
+}
+
+// Fallback when the bulb refuses notifications: read the status channel repeatedly.
+async function pollStatus(dev) {
+  state.lastRead = "";
+  while (state.connected && state.device === dev && dev.gatt.connected) {
+    try {
+      var v = await queued(function () { return state.chars.notify.readValue(); });
+      var raw = new Uint8Array(v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength)), h = hex(raw);
+      if (raw.length === 20 && h !== state.lastRead) { state.lastRead = h; onNotification({ target: { value: v } }); }
+    } catch (e) { log("status read failed: " + e.message); return; }
+    await sleep(400);
+  }
 }
 
 // ---------- working out the connected light's address ----------
@@ -571,7 +590,7 @@ async function resolveAddress() {
   log("got " + packets.length + " status packets, " + cands.length + " saved addresses to try");
 
   if (!packets.length) {
-    if (cands.length) { state.mac = cands[0]; state.vendor = vendorPref() || 0x0211; log("no reports; using first saved address"); return; }
+    if (cands.length) { state.mac = cands[0]; state.vendor = vendorPref() || 0x0211; log("no reports; using saved address " + Telink.dataToMac(state.mac) + ", vendor 0x" + state.vendor.toString(16)); return; }
     throw fail("The light didn't report back after logging in.", "Turn the light off and on at the wall switch, wait 10 seconds, and tap Connect again.");
   }
   for (i = 0; i < cands.length; i++) {
@@ -587,6 +606,10 @@ async function resolveAddress() {
   found = found.filter(function (f) { return pref === null || f.vendor === pref; });
   if (found.length > 1) { var tf = found.filter(function (f) { return f.vendor === 0x0211; }); if (tf.length) found = tf; }
   log("search took " + ((Date.now() - t0) / 1000).toFixed(1) + "s, " + found.length + " result(s)");
+  if (found.length !== 1 && cands.length) {
+    state.mac = cands[0]; state.vendor = vendorPref() || 0x0211;
+    log("auto search failed; using saved address " + Telink.dataToMac(state.mac) + ", vendor 0x" + state.vendor.toString(16)); return;
+  }
   if (found.length !== 1) throw fail("Couldn't work out this light's address automatically.", "Open Advanced settings and type the light addresses from nRF Connect, then tap Connect again.");
   var a = found[0].a; state.vendor = found[0].vendor;
   log("low address bytes " + hex(a) + ", vendor 0x" + state.vendor.toString(16));
@@ -706,25 +729,36 @@ function showControls() {
 
 // ---------- "not reacting" helper ----------
 $("notWorkingBtn").onclick = function () { wizardStep(0); };
+var COMBOS = [
+  { type: "A", vendor: 0x0211, resp: false }, { type: "B", vendor: 0x0211, resp: false },
+  { type: "A", vendor: 0x0160, resp: false }, { type: "B", vendor: 0x0160, resp: false },
+  { type: "A", vendor: 0x0211, resp: true },  { type: "A", vendor: 0x0160, resp: true },
+  { type: "B", vendor: 0x0211, resp: true },  { type: "B", vendor: 0x0160, resp: true }
+];
 function wizardStep(i) {
-  var w = $("wizard"), types = ["A", "B"];
+  var w = $("wizard");
   w.classList.remove("hidden");
   if (!state.connected) { w.textContent = "Connect first, then try this again."; return; }
-  if (i >= types.length) {
-    w.innerHTML = "Neither command type worked. Copy the technical details at the bottom of the page and share them so the commands can be adjusted. <div class='row'><button class='small' id='wzClose'>Close</button></div>";
-    $("wzClose").onclick = function () { w.classList.add("hidden"); }; return;
+  if (i === 0) wizardStep.saved = { vendor: state.vendor, resp: state.writeResp };
+  function close() { $("wzClose").onclick = function () { w.classList.add("hidden"); }; }
+  if (i >= COMBOS.length) {
+    state.vendor = wizardStep.saved.vendor; state.writeResp = wizardStep.saved.resp;
+    w.innerHTML = "None of the " + COMBOS.length + " tests worked. Check the light address in Advanced settings matches nRF Connect exactly, then copy the technical details at the bottom and share them. <div class='row'><button class='small' id='wzClose'>Close</button></div>";
+    close(); return;
   }
-  var t = types[i];
-  w.innerHTML = "Test " + (i + 1) + " of 2: sending the <b>off</b> command as Type " + t + "… Watch your lights.";
-  powerCmd(0xffff, false, t).then(function () {
-    return sleep(600);
-  }).then(function () {
+  var c = COMBOS[i];
+  state.vendor = c.vendor; state.writeResp = c.resp;
+  log("test " + (i + 1) + ": type " + c.type + ", vendor 0x" + c.vendor.toString(16) + (c.resp ? ", write with response" : ""));
+  w.innerHTML = "Test " + (i + 1) + " of " + COMBOS.length + ": sending <b>off</b>… Watch your lights.";
+  powerCmd(0xffff, false, c.type).then(function () { return sleep(800); }).then(function () {
     w.innerHTML = "Did your lights turn off just now?<div class='row'><button class='small' id='wzYes'>Yes</button><button class='small' id='wzNo'>No</button></div>";
     $("wzYes").onclick = function () {
-      $("lightType").value = t; save("type", t);
-      powerCmd(0xffff, true, t);
-      w.innerHTML = "Great, your lights use Type " + t + ". This is saved. They should be back on now. <div class='row'><button class='small' id='wzClose'>Close</button></div>";
-      $("wzClose").onclick = function () { w.classList.add("hidden"); };
+      $("lightType").value = c.type; save("type", c.type);
+      var vs = ("000" + c.vendor.toString(16)).slice(-4);
+      $("vendorSel").value = vs; save("vendorSel", vs); save("writeResp", c.resp);
+      powerCmd(0xffff, true, c.type);
+      w.innerHTML = "Found it. These settings are saved, and your lights should be back on now. <div class='row'><button class='small' id='wzClose'>Close</button></div>";
+      close();
     };
     $("wzNo").onclick = function () { wizardStep(i + 1); };
   }, function (e) { w.textContent = "The test command couldn't be sent: " + friendly(e)[1]; });
