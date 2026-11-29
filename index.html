@@ -107,6 +107,10 @@ details summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
       <input type="range" id="allBright" min="1" max="100" value="100" aria-label="Brightness for all lights">
       <span id="allBrightVal">100%</span>
     </div>
+    <div class="bright" id="warmRow">
+      <input type="range" id="allWarm" min="0" max="100" value="50" aria-label="Colour temperature for all lights">
+      <span id="allWarmVal">Warm</span>
+    </div>
     <div id="wizard" class="wizard hidden"></div>
     <button class="link" id="notWorkingBtn" type="button">Lights not reacting? Tap here</button>
   </section>
@@ -127,6 +131,7 @@ details summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
       <summary>Advanced settings</summary>
       <label for="lightType">Light type</label>
       <select id="lightType">
+        <option value="C">Type C: V-TAC / V Smart (Jingxun)</option>
         <option value="A">Type A: standard Telink / AwoX commands</option>
         <option value="B">Type B: alternative commands (Briloner / Livarno style)</option>
       </select>
@@ -383,7 +388,7 @@ function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 // ---------- settings ----------
 $("meshName").value = load("name", "");
 $("meshPass").value = load("pass", "");
-$("lightType").value = load("type", "A");
+$("lightType").value = load("type", "C");
 $("macs").value = load("macs", "");
 $("vendorSel").value = load("vendorSel", "auto");
 $("meshName").addEventListener("change", function () { save("name", this.value); });
@@ -653,11 +658,17 @@ function onDisconnected() {
 // ---------- commands ----------
 function typeB() { return $("lightType").value === "B"; }
 function powerCmd(target, on, type) {
-  var b = (type || $("lightType").value) === "B";
-  return send(target, b ? 0xF0 : 0xD0, [on ? 1 : 0, 0, 0]);
+  var t = type || $("lightType").value;
+  if (t === "C") return send(target, 0xD0, [on ? 1 : 0, 0, 0, 4]);        // V-TAC: on/off, delay lo, delay hi, type 4
+  return send(target, t === "B" ? 0xF0 : 0xD0, [on ? 1 : 0, 0, 0]);
+}
+function warmCmd(target, coolPct) {                                      // V-TAC colour temperature
+  var cool = Math.round(Math.max(0, Math.min(100, coolPct)) * 255 / 100);
+  return send(target, 0xE2, [0x16, cool, 255 - cool]);
 }
 function brightCmd(target, pct) {
   pct = Math.max(1, Math.min(100, pct | 0));
+  if ($("lightType").value === "C") return send(target, 0xE2, [0x14, 0x01, pct]);
   if (typeB()) return send(target, 0xF1, [pct, 0, 0, 0, 0, 0, 0, 1]);
   return send(target, 0xF1, [Math.max(1, Math.round(pct * 127 / 100))]);
 }
@@ -681,6 +692,10 @@ $("allOn").onclick = function () { act(powerCmd(0xffff, true), "Sent: all lights
 $("allOff").onclick = function () { act(powerCmd(0xffff, false), "Sent: all lights off."); setAll(false); };
 var allBright = throttle(function (v) { act(brightCmd(0xffff, v)); }, 250);
 $("allBright").addEventListener("input", function () { $("allBrightVal").textContent = this.value + "%"; allBright(+this.value); });
+var allWarm = throttle(function (v) { act(warmCmd(0xffff, v)); }, 250);
+$("allWarm").addEventListener("input", function () { var v = +this.value; $("allWarmVal").textContent = v < 34 ? "Warm" : v > 66 ? "Cool" : "Neutral"; allWarm(v); });
+function syncWarmRow() { $("warmRow").classList.toggle("hidden", $("lightType").value !== "C"); }
+$("lightType").addEventListener("change", syncWarmRow); syncWarmRow();
 $("refreshBtn").onclick = function () { act(send(0xffff, OP_STATUS_Q, [0x10]), "Asked all lights to report in."); };
 $("addLightBtn").onclick = function () {
   var n = prompt("Light number (1 to 254). Lights are usually numbered 1, 2, 3…");
@@ -730,6 +745,7 @@ function showControls() {
 // ---------- "not reacting" helper ----------
 $("notWorkingBtn").onclick = function () { wizardStep(); };
 var COMBOS = [
+  { type: "C", vendor: 0x0211, resp: false }, { type: "C", vendor: 0x0211, resp: true },
   { type: "A", vendor: 0x0211, resp: false }, { type: "B", vendor: 0x0211, resp: false },
   { type: "A", vendor: 0x0160, resp: false }, { type: "B", vendor: 0x0160, resp: false },
   { type: "A", vendor: 0x0211, resp: true },  { type: "A", vendor: 0x0160, resp: true },
@@ -781,7 +797,7 @@ function wizardStep() {
       powerCmd(0xffff, true, t.type).then(function () { return sleep(1500); }).then(function () { return powerCmd(0xffff, false, t.type); }).then(function () { return sleep(700); }).then(function () {
         w.innerHTML = "Checking… did your light turn off just now?<div class='row'><button class='small' id='wzYes'>Yes</button><button class='small' id='wzNo'>No</button></div>";
         $("wzYes").onclick = function () {
-          $("lightType").value = t.type; save("type", t.type);
+          $("lightType").value = t.type; save("type", t.type); syncWarmRow();
           var vs = ("000" + t.vendor.toString(16)).slice(-4); $("vendorSel").value = vs; save("vendorSel", vs); save("writeResp", t.resp);
           var mac = Telink.dataToMac(t.mac), lines = $("macs").value.split(/\n/).filter(function (l) { var d = Telink.macToData(l); return !d || Telink.dataToMac(d) !== mac; });
           $("macs").value = [mac].concat(lines).join("\n").trim(); save("macs", $("macs").value);
@@ -801,7 +817,7 @@ $("showAllBtn").onclick = function () {
   connectFlow(true);
 };
 
-log("page version 4");
+log("page version 5");
 if (!("bluetooth" in navigator)) {
   setStatus("warn", "Bluetooth isn't available in this browser.", window.isSecureContext
     ? "Open this page in Chrome on an Android phone."
