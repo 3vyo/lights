@@ -570,7 +570,7 @@ async function pollStatus(dev) {
 function vendorPref() { var v = $("vendorSel").value; return v === "auto" ? null : parseInt(v, 16); }
 function candidates() {
   var list = [], learned = load("learned", {});
-  if (state.device && learned[state.device.id]) list.push(learned[state.device.id]);
+  if (state.device && learned[state.device.id]) { list.push(learned[state.device.id]); log("this bulb was learned before: " + Telink.dataToMac(learned[state.device.id])); }
   $("macs").value.split(/\n|,/).forEach(function (l) { var d = Telink.macToData(l); if (d) list.push(d); });
   Object.keys(learned).forEach(function (k) { list.push(learned[k]); });
   return list;
@@ -803,7 +803,9 @@ function wizardStep() {
   if (!state.connected) { w.textContent = "Connect first, then try this again."; return; }
   var addrs = uniqueAddrs(), trials = [];
   if (!addrs.length) { w.textContent = "Add your light's Bluetooth address in Advanced settings first."; return; }
-  addrs.forEach(function (m) { COMBOS.forEach(function (c) { trials.push({ mac: m, type: c.type, vendor: c.vendor, resp: c.resp }); }); });
+  var cur = $("lightType").value, first = COMBOS.filter(function (c) { return c.type === cur && !c.resp; }).slice(0, 1),
+      rest = COMBOS.filter(function (c) { return first.indexOf(c) < 0; });
+  first.concat(rest).forEach(function (c) { addrs.forEach(function (m) { trials.push({ mac: m, type: c.type, vendor: c.vendor, resp: c.resp }); }); });
   var saved = { mac: state.mac, vendor: state.vendor, resp: state.writeResp }, stopAt = -1, cancelled = false;
   function close() { $("wzClose").onclick = function () { w.classList.add("hidden"); }; }
   function restore() { applyTrial(saved); }
@@ -857,7 +859,7 @@ $("showAllBtn").onclick = function () {
   connectFlow(true);
 };
 
-log("page version 6");
+log("page version 7");
 if (!("bluetooth" in navigator)) {
   setStatus("warn", "Bluetooth isn't available in this browser.", window.isSecureContext
     ? "Open this page in Chrome on an Android phone."
