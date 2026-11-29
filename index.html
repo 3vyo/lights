@@ -441,6 +441,7 @@ function send(target, op, params, macOverride) {
 
 function onNotification(ev) {
   var v = ev.target.value, raw = new Uint8Array(v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength));
+  if (raw.length !== 20) return;
   log("notify raw " + hex(raw));
   if (state.onNotify) { state.onNotify(raw); return; }
   if (!state.mac) { state.raw.push(raw); return; }
@@ -535,8 +536,7 @@ async function openSession(name, pass) {
   state.notifyOk = false;
   try { await state.chars.notify.startNotifications(); state.notifyOk = true; } catch (e) { log("startNotifications: " + e.message); }
   await queued(function () { return state.chars.notify.writeValue(new Uint8Array([1])); });
-  log("logged in" + (state.notifyOk ? ", notifications enabled" : ", notifications unavailable, polling instead"));
-  if (!state.notifyOk && np.read) pollStatus(dev);
+  log("logged in" + (state.notifyOk ? ", notifications enabled" : ", notifications unavailable"));
 
   await resolveAddress();
   showControls();
@@ -728,41 +728,71 @@ function showControls() {
 }
 
 // ---------- "not reacting" helper ----------
-$("notWorkingBtn").onclick = function () { wizardStep(0); };
+$("notWorkingBtn").onclick = function () { wizardStep(); };
 var COMBOS = [
   { type: "A", vendor: 0x0211, resp: false }, { type: "B", vendor: 0x0211, resp: false },
   { type: "A", vendor: 0x0160, resp: false }, { type: "B", vendor: 0x0160, resp: false },
   { type: "A", vendor: 0x0211, resp: true },  { type: "A", vendor: 0x0160, resp: true },
   { type: "B", vendor: 0x0211, resp: true },  { type: "B", vendor: 0x0160, resp: true }
 ];
-function wizardStep(i) {
+function uniqueAddrs() {
+  var seen = {}, out = [];
+  candidates().concat(state.mac ? [state.mac] : []).forEach(function (m) { var k = Telink.dataToMac(m); if (!seen[k]) { seen[k] = 1; out.push(m); } });
+  return out;
+}
+function applyTrial(t) { state.mac = t.mac; state.vendor = t.vendor; state.writeResp = t.resp; }
+function wizardStep() {
   var w = $("wizard");
   w.classList.remove("hidden");
   if (!state.connected) { w.textContent = "Connect first, then try this again."; return; }
-  if (i === 0) wizardStep.saved = { vendor: state.vendor, resp: state.writeResp };
+  var addrs = uniqueAddrs(), trials = [];
+  if (!addrs.length) { w.textContent = "Add your light's Bluetooth address in Advanced settings first."; return; }
+  addrs.forEach(function (m) { COMBOS.forEach(function (c) { trials.push({ mac: m, type: c.type, vendor: c.vendor, resp: c.resp }); }); });
+  var saved = { mac: state.mac, vendor: state.vendor, resp: state.writeResp }, stopAt = -1, cancelled = false;
   function close() { $("wzClose").onclick = function () { w.classList.add("hidden"); }; }
-  if (i >= COMBOS.length) {
-    state.vendor = wizardStep.saved.vendor; state.writeResp = wizardStep.saved.resp;
-    w.innerHTML = "None of the " + COMBOS.length + " tests worked. Check the light address in Advanced settings matches nRF Connect exactly, then copy the technical details at the bottom and share them. <div class='row'><button class='small' id='wzClose'>Close</button></div>";
-    close(); return;
-  }
-  var c = COMBOS[i];
-  state.vendor = c.vendor; state.writeResp = c.resp;
-  log("test " + (i + 1) + ": type " + c.type + ", vendor 0x" + c.vendor.toString(16) + (c.resp ? ", write with response" : ""));
-  w.innerHTML = "Test " + (i + 1) + " of " + COMBOS.length + ": sending <b>off</b>… Watch your lights.";
-  powerCmd(0xffff, false, c.type).then(function () { return sleep(800); }).then(function () {
-    w.innerHTML = "Did your lights turn off just now?<div class='row'><button class='small' id='wzYes'>Yes</button><button class='small' id='wzNo'>No</button></div>";
-    $("wzYes").onclick = function () {
-      $("lightType").value = c.type; save("type", c.type);
-      if (state.device && state.mac) remember(state.mac);
-      var vs = ("000" + c.vendor.toString(16)).slice(-4);
-      $("vendorSel").value = vs; save("vendorSel", vs); save("writeResp", c.resp);
-      powerCmd(0xffff, true, c.type);
-      w.innerHTML = "Found it. These settings are saved, and your lights should be back on now. <div class='row'><button class='small' id='wzClose'>Close</button></div>";
-      close();
-    };
-    $("wzNo").onclick = function () { wizardStep(i + 1); };
-  }, function (e) { w.textContent = "The test command couldn't be sent: " + friendly(e)[1]; });
+  function restore() { applyTrial(saved); }
+  w.innerHTML = "Your light will be switched off and on with each combination (" + trials.length + " in total, about " + Math.ceil(trials.length * 2.6 / 60) + " min). " +
+    "Tap the button the moment your light switches off or flashes.<div id='wzNow' style='margin-top:8px'></div>" +
+    "<div class='row'><button class='small' id='wzHit'>It reacted!</button><button class='small' id='wzCancel'>Cancel</button></div>";
+  var k = 0;
+  $("wzHit").onclick = function () { stopAt = k; };
+  $("wzCancel").onclick = function () { cancelled = true; };
+  (async function () {
+    for (k = 0; k < trials.length && stopAt < 0 && !cancelled; k++) {
+      var t = trials[k];
+      $("wzNow").textContent = "Test " + (k + 1) + " of " + trials.length + " (address " + (addrs.indexOf(t.mac) + 1) + " of " + addrs.length + ")";
+      log("sweep " + (k + 1) + ": " + Telink.dataToMac(t.mac) + " type " + t.type + " vendor 0x" + t.vendor.toString(16) + (t.resp ? " resp" : ""));
+      applyTrial(t);
+      try { await powerCmd(0xffff, false, t.type); await sleep(1400); if (stopAt >= 0) break; await powerCmd(0xffff, true, t.type); await sleep(1200); }
+      catch (e) { restore(); w.textContent = "The test couldn't be sent: " + friendly(e)[1]; return; }
+    }
+    if (cancelled || stopAt < 0) {
+      restore();
+      w.innerHTML = (cancelled ? "Test cancelled." : "Nothing reacted to any combination. Check each address in Advanced settings against nRF Connect, then share the technical details.") +
+        " <div class='row'><button class='small' id='wzClose'>Close</button></div>"; close(); return;
+    }
+    // confirm which trial it was: the one running when tapped, or the one just before
+    var check = [stopAt, stopAt - 1, stopAt + 1].filter(function (i) { return i >= 0 && i < trials.length; }), j = 0;
+    await sleep(1500);
+    (function confirmNext() {
+      if (j >= check.length) { restore(); w.innerHTML = "Couldn't pin it down. Run the test again and tap as soon as the light reacts. <div class='row'><button class='small' id='wzClose'>Close</button></div>"; close(); return; }
+      var t = trials[check[j]];
+      applyTrial(t);
+      powerCmd(0xffff, true, t.type).then(function () { return sleep(1500); }).then(function () { return powerCmd(0xffff, false, t.type); }).then(function () { return sleep(700); }).then(function () {
+        w.innerHTML = "Checking… did your light turn off just now?<div class='row'><button class='small' id='wzYes'>Yes</button><button class='small' id='wzNo'>No</button></div>";
+        $("wzYes").onclick = function () {
+          $("lightType").value = t.type; save("type", t.type);
+          var vs = ("000" + t.vendor.toString(16)).slice(-4); $("vendorSel").value = vs; save("vendorSel", vs); save("writeResp", t.resp);
+          var mac = Telink.dataToMac(t.mac), lines = $("macs").value.split(/\n/).filter(function (l) { var d = Telink.macToData(l); return !d || Telink.dataToMac(d) !== mac; });
+          $("macs").value = [mac].concat(lines).join("\n").trim(); save("macs", $("macs").value);
+          remember(t.mac); log("working: " + mac + " type " + t.type + " vendor 0x" + t.vendor.toString(16) + (t.resp ? " resp" : ""));
+          powerCmd(0xffff, true, t.type);
+          w.innerHTML = "Found it: address " + mac + ". Settings saved, and your light should be back on. <div class='row'><button class='small' id='wzClose'>Close</button></div>"; close();
+        };
+        $("wzNo").onclick = function () { j++; confirmNext(); };
+      });
+    })();
+  })();
 }
 
 $("connectBtn").onclick = function () { connectFlow(false); };
@@ -771,7 +801,7 @@ $("showAllBtn").onclick = function () {
   connectFlow(true);
 };
 
-log("page version 3");
+log("page version 4");
 if (!("bluetooth" in navigator)) {
   setStatus("warn", "Bluetooth isn't available in this browser.", window.isSecureContext
     ? "Open this page in Chrome on an Android phone."
