@@ -146,6 +146,9 @@ details summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
         <option value="0160">0x0160</option>
       </select>
       <div style="margin-top:12px"><button class="small" id="clearCacheBtn">Forget learned light addresses</button></div>
+      <label>Set up a factory-reset bulb</label>
+      <p class="hint">Connect to a bulb named telink_mesh1 first. This moves it onto your own network, like the old app did when adding a bulb. Repeat for each bulb.</p>
+      <div style="margin-top:8px"><button class="small" id="provisionBtn">Move connected bulb to my network</button></div>
     </details>
   </section>
 
@@ -742,6 +745,43 @@ function showControls() {
   $("connectBtn").textContent = "Reconnect";
 }
 
+// ---------- moving a factory bulb onto our own network (as the V Smart app does) ----------
+var FACTORY_LTK = [0xC0,0xC1,0xC2,0xC3,0xC4,0xC5,0xC6,0xC7,0xD8,0xD9,0xDA,0xDB,0xDC,0xDD,0xDE,0xDF];
+function randomPass() { var c = "abcdefghjkmnpqrstuvwxyz23456789", r = ""; var b = crypto.getRandomValues(new Uint8Array(8)); for (var i = 0; i < 8; i++) r += c[b[i] % c.length]; return r; }
+$("provisionBtn").onclick = async function () {
+  if (!state.connected || !state.sk) { setStatus("warn", "Connect to a telink_mesh1 bulb first."); return; }
+  var saved = load("myMesh", null);
+  var name = prompt("New network name (up to 16 characters). Use the same one for every bulb.", saved ? saved.name : "myhome");
+  if (!name) return;
+  var pass = prompt("New network password (up to 16 characters). Use the same one for every bulb. Write it down.", saved ? saved.pass : randomPass());
+  if (!pass) return;
+  try { Telink.toBytes16(name); Telink.toBytes16(pass); } catch (e) { setStatus("err", "Name and password must be 16 characters or fewer."); return; }
+  save("myMesh", { name: name, pass: pass });
+  this.disabled = true;
+  try {
+    setStatus("info", "Moving the bulb to your network…");
+    var pair = state.chars.pair;
+    var steps = [[0x04, Telink.toBytes16(name)], [0x05, Telink.toBytes16(pass)], [0x06, FACTORY_LTK]];
+    for (var i = 0; i < steps.length; i++) {
+      var pkt = [steps[i][0]].concat(Telink.encrypt(state.sk, steps[i][1]));
+      await queued(function () { return pair.writeValue(new Uint8Array(pkt)); });
+      log("pair write 0x0" + steps[i][0].toString(16));
+      await sleep(300);
+    }
+    var rv = await queued(function () { return pair.readValue(); });
+    var reply = new Uint8Array(rv.buffer.slice(rv.byteOffset, rv.byteOffset + rv.byteLength));
+    log("pair reply " + hex(reply));
+    if (reply[0] === 0x07) {
+      setStatus("ok", "Done. This bulb is now on network \"" + name + "\" with password \"" + pass + "\".", "To move the next bulb, tap Connect and pick another telink_mesh1 bulb. When they're all moved, change the mesh name and password at the top to these and connect again.");
+    } else {
+      setStatus("err", "The bulb didn't confirm the change.", "Reply was " + hex(reply) + ". Copy the technical details and share them.");
+    }
+  } catch (e) {
+    log("provision error: " + e.message);
+    setStatus("err", "Couldn't move the bulb.", friendly(e)[1]);
+  } finally { this.disabled = false; }
+};
+
 // ---------- "not reacting" helper ----------
 $("notWorkingBtn").onclick = function () { wizardStep(); };
 var COMBOS = [
@@ -817,7 +857,7 @@ $("showAllBtn").onclick = function () {
   connectFlow(true);
 };
 
-log("page version 5");
+log("page version 6");
 if (!("bluetooth" in navigator)) {
   setStatus("warn", "Bluetooth isn't available in this browser.", window.isSecureContext
     ? "Open this page in Chrome on an Android phone."
