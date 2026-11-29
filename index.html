@@ -149,6 +149,9 @@ details summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
       <label>Set up a factory-reset bulb</label>
       <p class="hint">Connect to a bulb named telink_mesh1 first. This moves it onto your own network, like the old app did when adding a bulb. Repeat for each bulb.</p>
       <div style="margin-top:8px"><button class="small" id="provisionBtn">Move connected bulb to my network</button></div>
+      <label>Give the connected bulb its own number</label>
+      <p class="hint">Like the old app, this gives the bulb you're connected to a unique number (1 to 254) so it can be controlled on its own. Use a different number for each bulb.</p>
+      <div style="margin-top:8px"><button class="small" id="numberBtn">Set number for connected bulb</button></div>
     </details>
   </section>
 
@@ -404,7 +407,7 @@ $("togglePw").onclick = function () {
   this.textContent = p.type === "password" ? "Show" : "Hide";
 };
 $("forgetBtn").onclick = function () {
-  ["name", "pass", "macs", "learned", "names", "type", "vendorSel", "writeResp"].forEach(drop);
+  ["name", "pass", "macs", "learned", "names", "type", "vendorSel", "writeResp", "numbers"].forEach(drop);
   $("meshName").value = ""; $("meshPass").value = ""; $("macs").value = "";
   state.names = {};
   setStatus("info", "Saved details were removed from this phone.");
@@ -741,6 +744,7 @@ function render(L) {
   L.el.querySelector(".dot").className = "dot" + (L.on && L.online ? " on" : "");
 }
 function showControls() {
+  load("numbers", []).forEach(function (n) { updateLight(n, {}); });
   $("allCard").classList.remove("hidden"); $("lightsCard").classList.remove("hidden");
   $("connectBtn").textContent = "Reconnect";
 }
@@ -780,6 +784,18 @@ $("provisionBtn").onclick = async function () {
     log("provision error: " + e.message);
     setStatus("err", "Couldn't move the bulb.", friendly(e)[1]);
   } finally { this.disabled = false; }
+};
+
+$("numberBtn").onclick = function () {
+  if (!state.connected) { setStatus("warn", "Connect to the bulb first."); return; }
+  var used = load("numbers", []), next = 1; while (used.indexOf(next) >= 0) next++;
+  var n = parseInt(prompt("Number for this bulb (1 to 254). Numbers already given: " + (used.join(", ") || "none"), next), 10);
+  if (!(n >= 1 && n <= 254)) return;
+  act(send(0x0000, 0xE0, [n & 0xff, 0]).then(function () {               // 0xE0 to address 0 = the directly connected bulb
+    if (used.indexOf(n) < 0) { used.push(n); save("numbers", used); }
+    updateLight(n, {});
+    log("assigned number " + n + " to connected bulb");
+  }), "Sent. This bulb should now be Light " + n + ". Test it with its own On/Off buttons below.");
 };
 
 // ---------- "not reacting" helper ----------
@@ -859,7 +875,7 @@ $("showAllBtn").onclick = function () {
   connectFlow(true);
 };
 
-log("page version 7");
+log("page version 8");
 if (!("bluetooth" in navigator)) {
   setStatus("warn", "Bluetooth isn't available in this browser.", window.isSecureContext
     ? "Open this page in Chrome on an Android phone."
