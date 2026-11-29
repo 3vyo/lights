@@ -1,0 +1,747 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1f2937">
+<title>Mesh Light Control</title>
+<style>
+:root {
+  --bg: #f4f5f7; --card: #ffffff; --text: #1d2330; --muted: #5d6675; --line: #dde1e7;
+  --accent: #d97706; --accent-text: #ffffff; --on: #f59e0b; --off: #9aa3af;
+  --ok-bg: #e7f6ec; --ok: #17643a; --warn-bg: #fff4e0; --warn: #8a4b00; --err-bg: #fdecec; --err: #9b1c1c;
+  --info-bg: #eaf1fb; --info: #1d4f91;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12151b; --card: #1c2129; --text: #e8eaee; --muted: #9aa3b2; --line: #2d343f;
+    --accent: #f59e0b; --accent-text: #1a1203; --on: #fbbf24; --off: #5b6472;
+    --ok-bg: #12301f; --ok: #8be0ac; --warn-bg: #352610; --warn: #ffcf86; --err-bg: #3a1717; --err: #ffaaaa;
+    --info-bg: #142a45; --info: #a9cbff;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12151b; --card: #1c2129; --text: #e8eaee; --muted: #9aa3b2; --line: #2d343f;
+  --accent: #f59e0b; --accent-text: #1a1203; --on: #fbbf24; --off: #5b6472;
+  --ok-bg: #12301f; --ok: #8be0ac; --warn-bg: #352610; --warn: #ffcf86; --err-bg: #3a1717; --err: #ffaaaa;
+  --info-bg: #142a45; --info: #a9cbff;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 560px; margin: 0 auto; padding: 16px 16px 48px; }
+h1 { font-size: 1.35rem; margin: 4px 0 14px; }
+h2 { font-size: 1.05rem; margin: 0 0 10px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+label { display: block; font-weight: 600; margin: 10px 0 4px; }
+.hint { color: var(--muted); font-size: .88rem; margin: 4px 0 0; }
+input[type=text], input[type=password], textarea, select {
+  width: 100%; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line);
+  border-radius: 10px; padding: 11px 12px;
+}
+textarea { min-height: 70px; font-family: ui-monospace, monospace; font-size: .9rem; }
+.row { display: flex; gap: 10px; align-items: center; }
+.row > * { flex: 1; }
+button { font: inherit; font-weight: 600; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--text); padding: 12px 14px; min-height: 48px; cursor: pointer; }
+button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); width: 100%; font-size: 1.05rem; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+button.small { min-height: 40px; padding: 8px 12px; font-size: .9rem; }
+button.link { border: none; background: none; color: var(--muted); text-decoration: underline; padding: 6px 0; min-height: 0; font-weight: 500; }
+.pw { position: relative; }
+.pw button { position: absolute; right: 4px; top: 4px; min-height: 0; padding: 7px 10px; font-size: .85rem; }
+#status { border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; font-weight: 500; }
+#status.info { background: var(--info-bg); color: var(--info); }
+#status.ok { background: var(--ok-bg); color: var(--ok); }
+#status.warn { background: var(--warn-bg); color: var(--warn); }
+#status.err { background: var(--err-bg); color: var(--err); }
+#status .sub { display: block; font-weight: 400; font-size: .9rem; margin-top: 4px; }
+progress { width: 100%; height: 10px; margin-top: 8px; }
+.light { border-top: 1px solid var(--line); padding: 12px 0; }
+.light:first-child { border-top: none; padding-top: 0; }
+.light .top { display: flex; align-items: center; gap: 10px; }
+.dot { width: 14px; height: 14px; border-radius: 50%; background: var(--off); flex: none; }
+.dot.on { background: var(--on); box-shadow: 0 0 8px var(--on); }
+.light .name { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.light .btns { display: flex; gap: 8px; }
+.light .btns button { min-width: 64px; }
+input[type=range] { width: 100%; height: 36px; accent-color: var(--accent); }
+.bright { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.bright span { width: 46px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.big { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.big button { min-height: 60px; font-size: 1.1rem; }
+details summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+#log { white-space: pre-wrap; font: 12px/1.4 ui-monospace, monospace; max-height: 260px; overflow: auto; background: var(--bg); border-radius: 8px; padding: 8px; color: var(--muted); }
+.hidden { display: none !important; }
+.wizard { background: var(--warn-bg); color: var(--warn); border-radius: 12px; padding: 12px; margin-top: 12px; }
+.wizard .row { margin-top: 10px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>💡 Mesh Light Control</h1>
+  <div id="status" class="info">Enter your mesh name and password, then tap Connect.</div>
+
+  <section class="card" id="setupCard">
+    <h2>Your light network</h2>
+    <label for="meshName">Mesh name</label>
+    <input type="text" id="meshName" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="16">
+    <label for="meshPass">Mesh password</label>
+    <div class="pw">
+      <input type="password" id="meshPass" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="16">
+      <button type="button" id="togglePw">Show</button>
+    </div>
+    <p class="hint">Saved on this phone only. Nothing is sent over the internet.</p>
+    <div style="margin-top:14px"><button class="primary" id="connectBtn">Connect</button></div>
+    <div class="row" style="margin-top:6px">
+      <button class="link" id="showAllBtn" type="button">My light isn't in the list</button>
+      <button class="link" id="forgetBtn" type="button" style="text-align:right">Forget saved details</button>
+    </div>
+  </section>
+
+  <section class="card hidden" id="allCard">
+    <h2>All lights</h2>
+    <div class="big">
+      <button id="allOn">All on</button>
+      <button id="allOff">All off</button>
+    </div>
+    <div class="bright">
+      <input type="range" id="allBright" min="1" max="100" value="100" aria-label="Brightness for all lights">
+      <span id="allBrightVal">100%</span>
+    </div>
+    <div id="wizard" class="wizard hidden"></div>
+    <button class="link" id="notWorkingBtn" type="button">Lights not reacting? Tap here</button>
+  </section>
+
+  <section class="card hidden" id="lightsCard">
+    <h2>Each light</h2>
+    <div id="lights"></div>
+    <p class="hint" id="noLights">Looking for lights… They appear here when they report in. You can also add one by number below.</p>
+    <div class="row" style="margin-top:10px">
+      <button class="small" id="refreshBtn">Look for lights again</button>
+      <button class="small" id="addLightBtn">Add light by number</button>
+    </div>
+    <p class="hint">Tap a light's name to rename it.</p>
+  </section>
+
+  <section class="card">
+    <details id="advanced">
+      <summary>Advanced settings</summary>
+      <label for="lightType">Light type</label>
+      <select id="lightType">
+        <option value="A">Type A: standard Telink / AwoX commands</option>
+        <option value="B">Type B: alternative commands (Briloner / Livarno style)</option>
+      </select>
+      <p class="hint">If on/off does nothing, use "Lights not reacting?" above to test which type your bulbs use.</p>
+      <label for="macs">Light Bluetooth addresses (optional)</label>
+      <textarea id="macs" placeholder="A4:C1:38:12:34:56&#10;one per line"></textarea>
+      <p class="hint">Normally not needed: the page works the address out by itself (this can take up to a minute the first time). If that fails, open nRF Connect, find your lights by name, and copy the address shown under each name (looks like A4:C1:38:12:34:56) here.</p>
+      <label for="vendorSel">Vendor code</label>
+      <select id="vendorSel">
+        <option value="auto">Detect automatically</option>
+        <option value="0211">0x0211 (Telink default)</option>
+        <option value="0160">0x0160</option>
+      </select>
+      <div style="margin-top:12px"><button class="small" id="clearCacheBtn">Forget learned light addresses</button></div>
+    </details>
+  </section>
+
+  <section class="card">
+    <details>
+      <summary>Technical details (for troubleshooting)</summary>
+      <div id="log"></div>
+      <div style="margin-top:8px"><button class="small" id="copyLog">Copy details</button></div>
+    </details>
+  </section>
+</main>
+
+<script>
+// ===== Telink mesh protocol core (pure JS, no dependencies) =====
+// Ported from google/python-dimond and vpaeder/telinkpp. Tested against the
+// Python reference (see test_vectors.py / test_core.js).
+var Telink = (function () {
+  // ---- AES-128 (encrypt only), table based ----
+  var SBOX = new Uint8Array(256), T0 = new Uint32Array(256), T1 = new Uint32Array(256),
+      T2 = new Uint32Array(256), T3 = new Uint32Array(256);
+  (function init() {
+    var p = 1, q = 1, i;
+    // generate S-box using GF(2^8) inverse via p/q walk
+    do {
+      p = p ^ ((p << 1) & 0xff) ^ (p & 0x80 ? 0x1b : 0);
+      q ^= q << 1; q ^= q << 2; q ^= q << 4; q &= 0xff; if (q & 0x80) q ^= 0x09;
+      var x = q ^ ((q << 1) | (q >> 7)) ^ ((q << 2) | (q >> 6)) ^ ((q << 3) | (q >> 5)) ^ ((q << 4) | (q >> 4));
+      SBOX[p] = (x ^ 0x63) & 0xff;
+    } while (p !== 1);
+    SBOX[0] = 0x63;
+    for (i = 0; i < 256; i++) {
+      var s = SBOX[i], s2 = ((s << 1) ^ (s & 0x80 ? 0x1b : 0)) & 0xff, s3 = s2 ^ s;
+      var t = ((s2 << 24) | (s << 16) | (s << 8) | s3) >>> 0;
+      T0[i] = t; T1[i] = ((t >>> 8) | (t << 24)) >>> 0;
+      T2[i] = ((t >>> 16) | (t << 16)) >>> 0; T3[i] = ((t >>> 24) | (t << 8)) >>> 0;
+    }
+  })();
+
+  function expandKey(key) { // key: 16 bytes -> Uint32Array(44)
+    var w = new Uint32Array(44), i, rcon = 1;
+    for (i = 0; i < 4; i++) w[i] = ((key[4*i] << 24) | (key[4*i+1] << 16) | (key[4*i+2] << 8) | key[4*i+3]) >>> 0;
+    for (i = 4; i < 44; i++) {
+      var t = w[i-1];
+      if (i % 4 === 0) {
+        t = ((SBOX[(t >>> 16) & 0xff] << 24) | (SBOX[(t >>> 8) & 0xff] << 16) | (SBOX[t & 0xff] << 8) | SBOX[t >>> 24]) ^ (rcon << 24);
+        rcon = ((rcon << 1) ^ (rcon & 0x80 ? 0x1b : 0)) & 0xff;
+      }
+      w[i] = (w[i-4] ^ t) >>> 0;
+    }
+    return w;
+  }
+
+  function aesBlock(w, inp, out) { // standard AES-128 ECB on one block
+    var s0 = ((inp[0]<<24)|(inp[1]<<16)|(inp[2]<<8)|inp[3]) ^ w[0],
+        s1 = ((inp[4]<<24)|(inp[5]<<16)|(inp[6]<<8)|inp[7]) ^ w[1],
+        s2 = ((inp[8]<<24)|(inp[9]<<16)|(inp[10]<<8)|inp[11]) ^ w[2],
+        s3 = ((inp[12]<<24)|(inp[13]<<16)|(inp[14]<<8)|inp[15]) ^ w[3], t0, t1, t2, t3, r, k = 4;
+    for (r = 1; r < 10; r++) {
+      t0 = T0[s0>>>24] ^ T1[(s1>>>16)&255] ^ T2[(s2>>>8)&255] ^ T3[s3&255] ^ w[k++];
+      t1 = T0[s1>>>24] ^ T1[(s2>>>16)&255] ^ T2[(s3>>>8)&255] ^ T3[s0&255] ^ w[k++];
+      t2 = T0[s2>>>24] ^ T1[(s3>>>16)&255] ^ T2[(s0>>>8)&255] ^ T3[s1&255] ^ w[k++];
+      t3 = T0[s3>>>24] ^ T1[(s0>>>16)&255] ^ T2[(s1>>>8)&255] ^ T3[s2&255] ^ w[k++];
+      s0 = t0; s1 = t1; s2 = t2; s3 = t3;
+    }
+    var o = [s0, s1, s2, s3];
+    for (var c = 0; c < 4; c++) {
+      var a = o[c], b = o[(c+1)&3], d = o[(c+2)&3], e = o[(c+3)&3], kk = w[40+c];
+      out[4*c]   = SBOX[a>>>24] ^ (kk>>>24);
+      out[4*c+1] = SBOX[(b>>>16)&255] ^ ((kk>>>16)&255);
+      out[4*c+2] = SBOX[(d>>>8)&255] ^ ((kk>>>8)&255);
+      out[4*c+3] = SBOX[e&255] ^ (kk&255);
+    }
+    return out;
+  }
+
+  // Telink "encrypt": reverse key, reverse data, AES-ECB, reverse result.
+  function encrypt(key, data) {
+    var rk = new Uint8Array(16), rd = new Uint8Array(16), out = new Uint8Array(16), i;
+    for (i = 0; i < 16; i++) { rk[i] = key[15-i]; rd[i] = data[15-i]; }
+    aesBlock(expandKey(rk), rd, out);
+    var res = new Array(16);
+    for (i = 0; i < 16; i++) res[i] = out[15-i];
+    return res;
+  }
+
+  function toBytes16(str) { // UTF-8, zero padded to 16 bytes
+    var b = new TextEncoder().encode(str);
+    if (b.length > 16) throw new Error("TOO_LONG");
+    var r = new Array(16).fill(0);
+    for (var i = 0; i < b.length; i++) r[i] = b[i];
+    return r;
+  }
+  function nameXorPass(name, pass) {
+    var n = toBytes16(name), p = toBytes16(pass), r = [];
+    for (var i = 0; i < 16; i++) r.push(n[i] ^ p[i]);
+    return r;
+  }
+
+  // Login packet for characteristic ...1914. random8: 8 bytes.
+  function makeLoginPacket(name, pass, random8) {
+    var data = new Array(16).fill(0);
+    for (var i = 0; i < 8; i++) data[i] = random8[i];
+    var enc = encrypt(data, nameXorPass(name, pass)); // key_encrypt(name, pass, data)
+    return [0x0c].concat(data.slice(0, 8), enc.slice(0, 8));
+  }
+
+  // Session key from our random and the light's reply (reply[1..8]).
+  function makeSessionKey(name, pass, random8, reply) {
+    var d = Array.prototype.slice.call(random8, 0, 8).concat(Array.prototype.slice.call(reply, 1, 9));
+    return encrypt(nameXorPass(name, pass), d);
+  }
+
+  // macData: MAC bytes reversed (as python-dimond's macdata).
+  function encryptPacket(sk, a, packet) {
+    var p = packet.slice(), i;
+    var nonce = [a[0], a[1], a[2], a[3], 0x01, p[0], p[1], p[2], 15, 0, 0, 0, 0, 0, 0, 0];
+    var auth = encrypt(sk, nonce);
+    for (i = 0; i < 15; i++) auth[i] ^= p[i+5];
+    var mac = encrypt(sk, auth);
+    p[3] = mac[0]; p[4] = mac[1];
+    var iv = [0, a[0], a[1], a[2], a[3], 0x01, p[0], p[1], p[2], 0, 0, 0, 0, 0, 0, 0];
+    var buf = encrypt(sk, iv);
+    for (i = 0; i < 15; i++) p[i+5] ^= buf[i];
+    return p;
+  }
+
+  function decryptPacket(sk, a, packet) {
+    var p = Array.prototype.slice.call(packet);
+    var iv = [0, a[0], a[1], a[2], p[0], p[1], p[2], p[3], p[4], 0, 0, 0, 0, 0, 0, 0];
+    var r = encrypt(sk, iv);
+    for (var i = 0; i < p.length - 7; i++) p[i+7] ^= r[i];
+    return p;
+  }
+
+  function buildCommand(sk, macData, count, target, opcode, vendor, params) {
+    var p = new Array(20).fill(0);
+    p[0] = count & 0xff; p[1] = (count >> 8) & 0xff;
+    p[5] = target & 0xff; p[6] = (target >> 8) & 0xff;
+    p[7] = opcode & 0xff; p[8] = vendor & 0xff; p[9] = (vendor >> 8) & 0xff;
+    for (var i = 0; i < params.length && i < 10; i++) p[10+i] = params[i] & 0xff;
+    return encryptPacket(sk, macData, p);
+  }
+
+  function macToData(mac) { // "AA:BB:CC:DD:EE:FF" -> reversed bytes
+    var parts = String(mac).trim().split(/[:\-\s]/).filter(Boolean);
+    if (parts.length === 1 && /^[0-9a-f]{12}$/i.test(parts[0])) parts = parts[0].match(/../g);
+    if (parts.length !== 6) return null;
+    var b = parts.map(function (h) { return parseInt(h, 16); });
+    if (b.some(function (x) { return isNaN(x) || x < 0 || x > 255; })) return null;
+    return b.reverse();
+  }
+  function dataToMac(d) {
+    return d.slice().reverse().map(function (x) { return ("0" + x.toString(16)).slice(-2).toUpperCase(); }).join(":");
+  }
+
+  // Search the 3 low MAC bytes used by decryptPacket, given encrypted notifications.
+  // Each candidate must decrypt every packet to opcode `op` with one shared vendor id.
+  // Runs in chunks so the page stays responsive. Resolves to [{a:[a0,a1,a2], vendor}].
+  function searchAddress(sk, packets, op, onProgress) {
+    var rk = new Uint8Array(16), i;
+    for (i = 0; i < 16; i++) rk[i] = sk[15-i];
+    var w = expandKey(rk), inp = new Uint8Array(16), out = new Uint8Array(16);
+    var P = packets.map(function (p) { return Array.prototype.slice.call(p); });
+    var first = P[0];
+    // reversed iv: in[7..11] = p4..p0, in[12]=a2, in[13]=a1, in[14]=a0
+    function setHeader(p) { inp.fill(0); inp[7] = p[4]; inp[8] = p[3]; inp[9] = p[2]; inp[10] = p[1]; inp[11] = p[0]; }
+    var want = first[7] ^ op, total = 1 << 24, c = 0, found = [];
+    return new Promise(function (resolve) {
+      function step() {
+        var end = Math.min(total, c + 262144);
+        setHeader(first);
+        for (; c < end; c++) {
+          inp[14] = c & 255; inp[13] = (c >> 8) & 255; inp[12] = c >>> 16;
+          aesBlock(w, inp, out);
+          if (out[15] !== want) continue;                 // result[0] -> opcode byte
+          var vendor = (out[14] ^ first[8]) | ((out[13] ^ first[9]) << 8);
+          var a = [c & 255, (c >> 8) & 255, c >>> 16], ok = true;
+          for (var k = 1; k < P.length && ok; k++) {
+            var d = decryptPacket(sk, a, P[k]);
+            ok = d[7] === op && (d[8] | (d[9] << 8)) === vendor;
+          }
+          setHeader(first);
+          if (ok) found.push({ a: a, vendor: vendor });
+        }
+        if (onProgress) onProgress(c / total);
+        if (c < total) setTimeout(step, 0); else resolve(found);
+      }
+      step();
+    });
+  }
+
+  return {
+    encrypt: encrypt, expandKey: expandKey, aesBlock: aesBlock,
+    makeLoginPacket: makeLoginPacket, makeSessionKey: makeSessionKey,
+    encryptPacket: encryptPacket, decryptPacket: decryptPacket, buildCommand: buildCommand,
+    macToData: macToData, dataToMac: dataToMac, toBytes16: toBytes16, searchAddress: searchAddress
+  };
+})();
+if (typeof module !== "undefined") module.exports = Telink;
+
+</script>
+<script>
+(function () {
+"use strict";
+var SVC = "00010203-0405-0607-0809-0a0b0c0d1910";
+var UUID_NOTIFY = "00010203-0405-0607-0809-0a0b0c0d1911";
+var UUID_CMD = "00010203-0405-0607-0809-0a0b0c0d1912";
+var UUID_PAIR = "00010203-0405-0607-0809-0a0b0c0d1914";
+var OP_ONLINE = 0xDC, OP_STATUS_Q = 0xDA, OP_STATUS_R = 0xDB;
+
+// ---------- storage (always wrapped: may be unavailable) ----------
+function load(k, d) { try { var v = localStorage.getItem("meshlight." + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }
+function save(k, v) { try { localStorage.setItem("meshlight." + k, JSON.stringify(v)); } catch (e) {} }
+function drop(k) { try { localStorage.removeItem("meshlight." + k); } catch (e) {} }
+
+var $ = function (id) { return document.getElementById(id); };
+var state = {
+  device: null, chars: null, sk: null, mac: null, vendor: 0x0211, count: 1 + Math.floor(Math.random() * 60000),
+  connected: false, raw: [], onNotify: null, lights: {}, names: load("names", {}), busy: false, wantDisconnect: false
+};
+
+// ---------- UI helpers ----------
+function setStatus(kind, text, sub, progress) {
+  var s = $("status");
+  s.className = kind;
+  s.textContent = text;
+  if (sub) { var e = document.createElement("span"); e.className = "sub"; e.textContent = sub; s.appendChild(e); }
+  if (progress !== undefined) { var p = document.createElement("progress"); p.max = 1; p.value = progress; p.id = "prog"; s.appendChild(p); }
+}
+function setProgress(v) { var p = $("prog"); if (p) p.value = v; }
+function hex(a) { return Array.prototype.map.call(a, function (x) { return ("0" + x.toString(16)).slice(-2); }).join(" "); }
+function log(msg) {
+  var l = $("log"), t = new Date().toTimeString().slice(0, 8);
+  l.textContent += t + "  " + msg + "\n";
+  if (l.textContent.length > 40000) l.textContent = l.textContent.slice(-30000);
+  l.scrollTop = l.scrollHeight;
+}
+function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+// ---------- settings ----------
+$("meshName").value = load("name", "");
+$("meshPass").value = load("pass", "");
+$("lightType").value = load("type", "A");
+$("macs").value = load("macs", "");
+$("vendorSel").value = load("vendorSel", "auto");
+$("meshName").addEventListener("change", function () { save("name", this.value); });
+$("meshPass").addEventListener("change", function () { save("pass", this.value); });
+$("lightType").addEventListener("change", function () { save("type", this.value); });
+$("macs").addEventListener("change", function () { save("macs", this.value); });
+$("vendorSel").addEventListener("change", function () { save("vendorSel", this.value); });
+$("togglePw").onclick = function () {
+  var p = $("meshPass"); p.type = p.type === "password" ? "text" : "password";
+  this.textContent = p.type === "password" ? "Show" : "Hide";
+};
+$("forgetBtn").onclick = function () {
+  ["name", "pass", "macs", "learned", "names", "type", "vendorSel"].forEach(drop);
+  $("meshName").value = ""; $("meshPass").value = ""; $("macs").value = "";
+  state.names = {};
+  setStatus("info", "Saved details were removed from this phone.");
+};
+$("clearCacheBtn").onclick = function () { drop("learned"); setStatus("info", "Learned addresses forgotten. They will be worked out again on the next connect."); };
+$("copyLog").onclick = function () {
+  var t = $("log").textContent;
+  if (navigator.clipboard) navigator.clipboard.writeText(t).then(function () { setStatus("ok", "Technical details copied."); }, function () {});
+};
+
+// ---------- friendly errors ----------
+function friendly(err) {
+  var n = err && err.name, m = (err && err.message) || String(err);
+  if (m === "TOO_LONG") return ["The mesh name or password is too long.", "Each can be at most 16 characters."];
+  if (n === "NotFoundError" && /cancel/i.test(m)) return ["No light was chosen.", "Tap Connect again and pick one of your lights from the list."];
+  if (n === "NotFoundError") return ["Couldn't find the light's control service.", "Make sure you picked one of your bulbs, not another Bluetooth device."];
+  if (n === "SecurityError") return ["Chrome blocked Bluetooth for this page.", "The page must be opened from an https:// address in Chrome (not as a downloaded file)."];
+  if (n === "NotAllowedError") return ["Bluetooth permission was refused.", "Allow Bluetooth (and Nearby devices / Location) for Chrome in your phone's settings, then try again."];
+  if (n === "NetworkError") return ["Couldn't talk to the light.", "Move closer, make sure no other app (like nRF Connect) is connected to it, then tap Connect again."];
+  if (n === "NotSupportedError") return ["This light doesn't support a needed feature.", m];
+  return ["Something went wrong.", m];
+}
+
+// ---------- BLE plumbing ----------
+var writeChain = Promise.resolve();
+function queued(fn) { var p = writeChain.then(fn, fn); writeChain = p.catch(function () {}); return p; }
+function writeCmd(bytes) {
+  return queued(function () {
+    var c = state.chars.cmd, b = new Uint8Array(bytes);
+    if (c.writeValueWithoutResponse && c.properties.writeWithoutResponse) return c.writeValueWithoutResponse(b);
+    return c.writeValue(b);
+  });
+}
+function send(target, op, params, macOverride) {
+  if (!state.connected) return Promise.reject(new Error("NOT_CONNECTED"));
+  var pkt = Telink.buildCommand(state.sk, macOverride || state.mac, state.count, target, op, state.vendor, params);
+  state.count = state.count >= 0xffff ? 1 : state.count + 1;
+  log("send to " + target + " op " + op.toString(16) + " [" + hex(params) + "]");
+  return writeCmd(pkt);
+}
+
+function onNotification(ev) {
+  var v = ev.target.value, raw = new Uint8Array(v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength));
+  log("notify raw " + hex(raw));
+  if (state.onNotify) { state.onNotify(raw); return; }
+  if (!state.mac) { state.raw.push(raw); return; }
+  handlePacket(Telink.decryptPacket(state.sk, state.mac, raw));
+}
+
+function handlePacket(p) {
+  var op = p[7], vendor = p[8] | (p[9] << 8);
+  if (vendor !== state.vendor) return;
+  if (op === OP_ONLINE) {
+    [10, 14].forEach(function (o) {
+      var addr = p[o]; if (!addr) return;
+      updateLight(addr, { online: p[o + 1] !== 0, on: p[o + 2] > 0 });
+    });
+  } else if (op === OP_STATUS_R) {
+    updateLight(p[3], { online: true, on: p[10] > 0 });
+  }
+}
+
+async function connectFlow(showAll) {
+  if (state.busy) return;
+  var name = $("meshName").value, pass = $("meshPass").value;
+  if (!("bluetooth" in navigator)) {
+    var why = window.isSecureContext ? "Use Chrome on Android (version 85 or newer). Other browsers, and Chrome on iPhone, can't do this."
+      : "This page was opened as a file or from an http:// address. It has to be opened from an https:// address in Chrome.";
+    setStatus("err", "This browser can't use Bluetooth here.", why); return;
+  }
+  if (!name) { setStatus("warn", "Please type your mesh name first."); $("meshName").focus(); return; }
+  if (!pass) { setStatus("warn", "Please type your mesh password first."); $("meshPass").focus(); return; }
+  try { Telink.toBytes16(name); Telink.toBytes16(pass); } catch (e) { var f = friendly(e); setStatus("err", f[0], f[1]); return; }
+  save("name", name); save("pass", pass);
+
+  state.busy = true; $("connectBtn").disabled = true;
+  try {
+    if (!state.device || showAll) {
+      setStatus("info", "Choose one of your lights from the list Chrome shows.", "Any light will do. They usually all have the same name.");
+      var opts = showAll ? { acceptAllDevices: true, optionalServices: [SVC] }
+                         : { filters: [{ name: name }], optionalServices: [SVC] };
+      if (state.device) { try { state.device.gatt.disconnect(); } catch (e) {} }
+      state.device = await navigator.bluetooth.requestDevice(opts);
+      state.device.addEventListener("gattserverdisconnected", onDisconnected);
+      log("picked device id=" + state.device.id + " name=" + state.device.name);
+    }
+    await openSession(name, pass);
+  } catch (e) {
+    log("error: " + (e && e.name) + " " + (e && e.message));
+    if (e && e.friendly) setStatus("err", e.friendly[0], e.friendly[1]);
+    else { var f2 = friendly(e); setStatus("err", f2[0], f2[1]); }
+    if (state.device && state.device.gatt.connected) { state.wantDisconnect = true; state.device.gatt.disconnect(); }
+    state.connected = false;
+  } finally {
+    state.busy = false; $("connectBtn").disabled = false;
+  }
+}
+
+function fail(title, sub) { var e = new Error(title); e.friendly = [title, sub]; return e; }
+
+async function openSession(name, pass) {
+  var dev = state.device, server, i;
+  state.connected = false; state.mac = null; state.raw = []; state.onNotify = null;
+  for (i = 1; i <= 3; i++) {
+    setStatus("info", "Connecting to the light…" + (i > 1 ? " (try " + i + " of 3)" : ""));
+    try { server = await dev.gatt.connect(); break; }
+    catch (e) { log("connect attempt " + i + " failed: " + e.message); if (i === 3) throw e; await sleep(800); }
+  }
+  var svc;
+  try { svc = await server.getPrimaryService(SVC); }
+  catch (e) { throw fail("This doesn't look like one of your mesh lights.", "Tap Connect and pick a different device from the list."); }
+  state.chars = {
+    notify: await svc.getCharacteristic(UUID_NOTIFY),
+    cmd: await svc.getCharacteristic(UUID_CMD),
+    pair: await svc.getCharacteristic(UUID_PAIR)
+  };
+
+  setStatus("info", "Logging in to your light network…");
+  var rnd = crypto.getRandomValues(new Uint8Array(8));
+  var login = Telink.makeLoginPacket(name, pass, rnd);
+  await state.chars.pair.writeValue(new Uint8Array(login));
+  await sleep(300);
+  var rv = await state.chars.pair.readValue();
+  var reply = new Uint8Array(rv.buffer.slice(rv.byteOffset, rv.byteOffset + rv.byteLength));
+  log("login reply " + hex(reply));
+  if (reply[0] === 0x0e) throw fail("The light rejected the mesh name or password.", "Check both carefully. Capital letters matter.");
+  if (reply[0] !== 0x0d) throw fail("The light gave an unexpected answer to the login.", "Try Connect again. If it keeps happening, copy the technical details below.");
+  state.sk = Telink.makeSessionKey(name, pass, rnd, reply);
+  state.connected = true;
+
+  state.chars.notify.addEventListener("characteristicvaluechanged", onNotification);
+  try { await state.chars.notify.startNotifications(); } catch (e) { log("startNotifications: " + e.message); }
+  await queued(function () { return state.chars.notify.writeValue(new Uint8Array([1])); });
+  log("logged in, notifications enabled");
+
+  await resolveAddress();
+  showControls();
+  setStatus("ok", "Connected. Your lights are ready.", "If a button does nothing, tap \"Lights not reacting?\".");
+  await sleep(200);
+  send(0xffff, OP_STATUS_Q, [0x10]).catch(function () {});
+}
+
+// ---------- working out the connected light's address ----------
+function vendorPref() { var v = $("vendorSel").value; return v === "auto" ? null : parseInt(v, 16); }
+function candidates() {
+  var list = [], learned = load("learned", {});
+  if (state.device && learned[state.device.id]) list.push(learned[state.device.id]);
+  $("macs").value.split(/\n|,/).forEach(function (l) { var d = Telink.macToData(l); if (d) list.push(d); });
+  Object.keys(learned).forEach(function (k) { list.push(learned[k]); });
+  return list;
+}
+function matches(mac, packets) { // returns vendor or -1
+  var vendor = -1;
+  for (var i = 0; i < packets.length; i++) {
+    var d = Telink.decryptPacket(state.sk, mac, packets[i]), v = d[8] | (d[9] << 8);
+    if (d[7] !== OP_ONLINE && d[7] !== OP_STATUS_R) return -1;
+    if (vendor >= 0 && v !== vendor) return -1;
+    vendor = v;
+  }
+  var pref = vendorPref();
+  return pref !== null && vendor !== pref ? -1 : vendor;
+}
+function remember(mac) {
+  var learned = load("learned", {});
+  learned[state.device.id] = mac; save("learned", learned);
+}
+
+async function resolveAddress() {
+  setStatus("info", "Waiting for the light to report in…");
+  for (var t = 0; t < 30 && state.raw.length < 4; t++) await sleep(100);
+  var packets = state.raw.slice(0, 4), cands = candidates(), i, v;
+  log("got " + packets.length + " status packets, " + cands.length + " saved addresses to try");
+
+  if (!packets.length) {
+    if (cands.length) { state.mac = cands[0]; state.vendor = vendorPref() || 0x0211; log("no reports; using first saved address"); return; }
+    throw fail("The light didn't report back after logging in.", "Turn the light off and on at the wall switch, wait 10 seconds, and tap Connect again.");
+  }
+  for (i = 0; i < cands.length; i++) {
+    v = matches(cands[i], packets);
+    if (v >= 0) { state.mac = cands[i]; state.vendor = v; remember(cands[i]); log("address matched saved " + Telink.dataToMac(cands[i])); flushRaw(); return; }
+  }
+
+  // Search the 3 address bytes used for incoming messages.
+  setStatus("info", "First-time setup: working out this light's address…", "This only happens once per light and can take up to a minute. Please keep the page open.", 0);
+  var t0 = Date.now();
+  var found = await Telink.searchAddress(state.sk, packets, OP_ONLINE, function (p) { setProgress(p * 0.6); });
+  var pref = vendorPref();
+  found = found.filter(function (f) { return pref === null || f.vendor === pref; });
+  if (found.length > 1) { var tf = found.filter(function (f) { return f.vendor === 0x0211; }); if (tf.length) found = tf; }
+  log("search took " + ((Date.now() - t0) / 1000).toFixed(1) + "s, " + found.length + " result(s)");
+  if (found.length !== 1) throw fail("Couldn't work out this light's address automatically.", "Open Advanced settings and type the light addresses from nRF Connect, then tap Connect again.");
+  var a = found[0].a; state.vendor = found[0].vendor;
+  log("low address bytes " + hex(a) + ", vendor 0x" + state.vendor.toString(16));
+
+  // Find the 4th byte (needed for sending) by asking for a status reply.
+  var order = [0x38]; for (i = 0; i < 256; i++) if (i !== 0x38) order.push(i);
+  // prefer a saved address whose low bytes match
+  cands.forEach(function (c) { if (c[0] === a[0] && c[1] === a[1] && c[2] === a[2]) order.unshift(c[3]); });
+  var got = false, handlePacketLater = [];
+  state.onNotify = function (raw) {
+    var d = Telink.decryptPacket(state.sk, a, raw);
+    if (d[7] === OP_STATUS_R && (d[8] | (d[9] << 8)) === state.vendor) got = true;
+    else if (d[7] === OP_ONLINE) handlePacketLater.push(d);
+  };
+  for (i = 0; i < order.length && !got; i++) {
+    var trial = [a[0], a[1], a[2], order[i], 0, 0];
+    setProgress(0.6 + 0.4 * i / order.length);
+    await send(0xffff, OP_STATUS_Q, [0x10], trial);
+    for (var w = 0; w < (i < 2 ? 12 : 5) && !got; w++) await sleep(100);
+    if (got) { state.mac = trial; break; }
+  }
+  state.onNotify = null;
+  if (!got) throw fail("Couldn't finish working out this light's address.", "Open Advanced settings and type the light addresses from nRF Connect, then tap Connect again.");
+  log("address found: ..:" + Telink.dataToMac(state.mac).slice(6));
+  remember(state.mac);
+  handlePacketLater.forEach(handlePacket);
+  flushRaw();
+}
+function flushRaw() { var r = state.raw; state.raw = []; r.forEach(function (p) { handlePacket(Telink.decryptPacket(state.sk, state.mac, p)); }); }
+
+function onDisconnected() {
+  var expected = state.wantDisconnect; state.wantDisconnect = false;
+  state.connected = false;
+  log("disconnected");
+  if (!expected && state.mac) {
+    setStatus("warn", "The connection to the light was lost.", "Tap Connect to reconnect. You won't need to pick the light again.");
+  }
+  $("connectBtn").textContent = "Reconnect";
+}
+
+// ---------- commands ----------
+function typeB() { return $("lightType").value === "B"; }
+function powerCmd(target, on, type) {
+  var b = (type || $("lightType").value) === "B";
+  return send(target, b ? 0xF0 : 0xD0, [on ? 1 : 0, 0, 0]);
+}
+function brightCmd(target, pct) {
+  pct = Math.max(1, Math.min(100, pct | 0));
+  if (typeB()) return send(target, 0xF1, [pct, 0, 0, 0, 0, 0, 0, 1]);
+  return send(target, 0xF1, [Math.max(1, Math.round(pct * 127 / 100))]);
+}
+function act(promise, okText) {
+  promise.then(function () { if (okText) setStatus("ok", okText); }, function (e) {
+    if (e && e.message === "NOT_CONNECTED") setStatus("warn", "Not connected.", "Tap Connect (or Reconnect) first.");
+    else { var f = friendly(e); setStatus("err", "That command didn't go through.", f[1]); }
+  });
+}
+function throttle(fn, ms) {
+  var last = 0, timer = null, args;
+  return function () {
+    args = arguments; var now = Date.now(), wait = ms - (now - last);
+    clearTimeout(timer);
+    if (wait <= 0) { last = now; fn.apply(null, args); }
+    else timer = setTimeout(function () { last = Date.now(); fn.apply(null, args); }, wait);
+  };
+}
+
+$("allOn").onclick = function () { act(powerCmd(0xffff, true), "Sent: all lights on."); setAll(true); };
+$("allOff").onclick = function () { act(powerCmd(0xffff, false), "Sent: all lights off."); setAll(false); };
+var allBright = throttle(function (v) { act(brightCmd(0xffff, v)); }, 250);
+$("allBright").addEventListener("input", function () { $("allBrightVal").textContent = this.value + "%"; allBright(+this.value); });
+$("refreshBtn").onclick = function () { act(send(0xffff, OP_STATUS_Q, [0x10]), "Asked all lights to report in."); };
+$("addLightBtn").onclick = function () {
+  var n = prompt("Light number (1 to 254). Lights are usually numbered 1, 2, 3…");
+  n = parseInt(n, 10); if (n >= 1 && n <= 254) updateLight(n, {});
+};
+function setAll(on) { Object.keys(state.lights).forEach(function (k) { updateLight(+k, { on: on }); }); }
+
+// ---------- light list ----------
+function updateLight(addr, info) {
+  var L = state.lights[addr];
+  if (!L) {
+    L = state.lights[addr] = { addr: addr, on: false, online: true };
+    var el = document.createElement("div"); el.className = "light";
+    el.innerHTML = '<div class="top"><span class="dot"></span><span class="name" role="button" tabindex="0"></span>' +
+      '<span class="btns"><button class="small on">On</button><button class="small off">Off</button></span></div>' +
+      '<div class="bright"><input type="range" min="1" max="100" value="100"><span>100%</span></div>';
+    L.el = el;
+    var nm = el.querySelector(".name");
+    nm.onclick = function () {
+      var v = prompt("Name for light " + addr, state.names[addr] || "");
+      if (v !== null) { state.names[addr] = v.trim(); save("names", state.names); render(L); }
+    };
+    el.querySelector(".on").onclick = function () { act(powerCmd(addr, true)); updateLight(addr, { on: true }); };
+    el.querySelector(".off").onclick = function () { act(powerCmd(addr, false)); updateLight(addr, { on: false }); };
+    var r = el.querySelector("input"), lab = el.querySelector(".bright span");
+    var tb = throttle(function (v) { act(brightCmd(addr, v)); }, 250);
+    r.addEventListener("input", function () { lab.textContent = r.value + "%"; tb(+r.value); });
+    var box = $("lights"), kids = Array.prototype.slice.call(box.children), before = null;
+    for (var i = 0; i < kids.length; i++) if (+kids[i].dataset.addr > addr) { before = kids[i]; break; }
+    el.dataset.addr = addr;
+    box.insertBefore(el, before);
+    $("noLights").classList.add("hidden");
+  }
+  Object.keys(info).forEach(function (k) { L[k] = info[k]; });
+  render(L);
+}
+function render(L) {
+  var label = state.names[L.addr] || ("Light " + L.addr);
+  L.el.querySelector(".name").textContent = label + (L.online ? "" : " (not responding)");
+  L.el.querySelector(".dot").className = "dot" + (L.on && L.online ? " on" : "");
+}
+function showControls() {
+  $("allCard").classList.remove("hidden"); $("lightsCard").classList.remove("hidden");
+  $("connectBtn").textContent = "Reconnect";
+}
+
+// ---------- "not reacting" helper ----------
+$("notWorkingBtn").onclick = function () { wizardStep(0); };
+function wizardStep(i) {
+  var w = $("wizard"), types = ["A", "B"];
+  w.classList.remove("hidden");
+  if (!state.connected) { w.textContent = "Connect first, then try this again."; return; }
+  if (i >= types.length) {
+    w.innerHTML = "Neither command type worked. Copy the technical details at the bottom of the page and share them so the commands can be adjusted. <div class='row'><button class='small' id='wzClose'>Close</button></div>";
+    $("wzClose").onclick = function () { w.classList.add("hidden"); }; return;
+  }
+  var t = types[i];
+  w.innerHTML = "Test " + (i + 1) + " of 2: sending the <b>off</b> command as Type " + t + "… Watch your lights.";
+  powerCmd(0xffff, false, t).then(function () {
+    return sleep(600);
+  }).then(function () {
+    w.innerHTML = "Did your lights turn off just now?<div class='row'><button class='small' id='wzYes'>Yes</button><button class='small' id='wzNo'>No</button></div>";
+    $("wzYes").onclick = function () {
+      $("lightType").value = t; save("type", t);
+      powerCmd(0xffff, true, t);
+      w.innerHTML = "Great, your lights use Type " + t + ". This is saved. They should be back on now. <div class='row'><button class='small' id='wzClose'>Close</button></div>";
+      $("wzClose").onclick = function () { w.classList.add("hidden"); };
+    };
+    $("wzNo").onclick = function () { wizardStep(i + 1); };
+  }, function (e) { w.textContent = "The test command couldn't be sent: " + friendly(e)[1]; });
+}
+
+$("connectBtn").onclick = function () { connectFlow(false); };
+$("showAllBtn").onclick = function () {
+  setStatus("info", "Showing every nearby Bluetooth device.", "Pick the one with your mesh name. If nothing appears, turn on Bluetooth and Location, and stand near a light.");
+  connectFlow(true);
+};
+
+if (!("bluetooth" in navigator)) {
+  setStatus("warn", "Bluetooth isn't available in this browser.", window.isSecureContext
+    ? "Open this page in Chrome on an Android phone."
+    : "This page must be opened from an https:// address in Chrome, not as a downloaded file.");
+}
+})();
+</script>
+</body>
+</html>
